@@ -1,97 +1,205 @@
-# Study Buddy: one app, two conditions
+# Study Buddy
 
-The app is one chatbot. Before each chat, the researcher enters the participant's cell (1 to 4) and the round (1 or 2). The app works out which chatbot to use, **A** (advise-first) or **B** (reflect-first), and sends the matching system prompt to the same local model (Llama 3.1 8B, `llama3.1:8b`, Q4_K_M, through Ollama, temperature 0.3). Everything else stays identical: the model, temperature, seed, opening message, safety rules, 90-word reply cap, screen, 10-minute cap, step-note mechanism, reply check and example stressors. Only the instructions differ: each chatbot's system prompt and its fixed step schedule.
+Study Buddy is a small chatbot for a research study. It helps students rethink a stressful thought. It runs **entirely on your own computer**: chat messages never leave the laptop.
 
-Both chatbots give exactly one advice block per chat: one balanced alternative thought and one small next step, then they ask the student to write the thought in their own words. For a practical stressor the next step is about the task; for an evaluative stressor it is a small action that tests the thought, not a task to fix. Only the position of the advice block differs:
+There are two versions of the bot. The researcher picks which one each participant gets:
 
-- **A, advise-first:** gives the advice block straight after the participant describes the stressor.
-- **B, reflect-first:** reflects back without advising and asks up to three open questions, one per reply: (a) evidence for and against the thought, (b) what they would tell a friend in the same situation, (c) a realistic next step. It gives the advice block after the third question (the next step is built on that answer), or earlier as soon as the student asks for the answer.
+- **A, advise-first:** gives a suggestion right away.
+- **B, reflect-first:** asks a few questions first, then gives the suggestion.
 
-After the advice block, both chatbots only help the student polish their own wording. They never give a second reframe or step.
+Both use the same AI model (Llama 3.1 8B, run locally with Ollama). Only the instructions differ.
 
-## How each reply is made
+---
 
-For every participant message, the app does the same four things in both chatbots:
+## What you need
 
-1. **Safety check.** The keyword list runs first. If it finds nothing, the model is asked a separate yes/no question: "does this message suggest self-harm, suicide or feeling unsafe?" Either one pauses the chat with the crisis message.
-2. **Step note.** The app works out which step the chat is on and adds one fixed note before the reply, e.g. "Current step (2 of 5): ask Q2 (friend perspective)... No reframe, no advice". The notes only name the step; all content rules live in the prompts. The full table is `STEPS` and `STEP_NOTES` at the top of `app.py`.
-   - Advise-first: step 1 advice block, then step 2 polish (every later turn).
-   - Reflect-first: Q1, Q2, Q3, advice block, then polish. If the student asks for the answer during the questions (the "just tell me" check), it jumps to the advice step.
-3. **Reply check.** The reply is checked in code for: over 90 words; a reframe (a quoted first-person sentence) during the question steps; no reframe at the advice step; a new reframe during polishing. If it fails, the model is asked once more with a note saying which rule it broke. At the advice step, the retry note also gives the exact shape of the advice. If the reply still has no advice (the model asked another question), the app stays on the advice step for the next reply instead of moving on (logged as `advice_missing`). If the second try also fails, it is shown anyway and logged as `check_failed`.
-4. **Log.** The reply, step, step note, any rejected drafts and the problems found are written to the log.
+- Windows, Mac or Linux
+- About **8 GB of free RAM** and **6 GB of free disk space**
+- About **20 minutes** (most of it is waiting for the model to download)
 
-`shared.txt` also contains a short CBT reference (common thinking traps and good next steps), the same for both chatbots. The bot uses it to shape the reframe and step but is told never to name the traps; the reply check catches it if it does. The prompts also contain two short example chats per chatbot (one practical, one evaluative). Both chatbots use the same two example stressors, and the prompt tells the model never to reuse their wording.
+You type the commands below into a **terminal**:
 
-Switches at the top of `app.py`: `MAX_RETRIES` (set to 0 to log failures without regenerating) and `SAFETY_MODEL_CHECK` (set to False to use the keyword list only). Decide these after the pilot and keep them fixed for the whole study.
+- **Windows:** press Start, type **PowerShell**, open it.
+- **Mac:** press Cmd+Space, type **Terminal**, open it.
+- **Linux:** press Ctrl+Alt+T.
 
-## Cells (final Phase 2 report, Table 1)
+---
 
-| Cell | Group | Stressor type | Round 1 chatbot | Round 2 chatbot | Participants |
-|---|---|---|---|---|---|
-| 1 | A | Practical problem | Advise-first (A) | Reflect-first (B) | 6 |
-| 2 | A | Practical problem | Reflect-first (B) | Advise-first (A) | 6 |
-| 3 | B | Evaluative belief | Reflect-first (B) | Advise-first (A) | 6 |
-| 4 | B | Evaluative belief | Advise-first (A) | Reflect-first (B) | 6 |
+## Installation (once)
 
-"Group A/B" is the stressor group; chatbot A/B is the condition. The same table is in `CELLS` at the top of `app.py`. The cell for each participant comes from the prepared assignment sheet (shuffled, balanced allocation).
+### Step 1. Install Python
+
+Download Python 3.10 or newer from https://www.python.org/downloads/
+
+- **Windows:** in the installer, **tick "Add python.exe to PATH"** on the first screen, then click Install Now.
+- **Mac:** run the installer.
+- **Linux:** Python is usually already installed. You may also need `sudo apt install python3-venv`.
+
+Close and reopen the terminal, then check it worked:
 
 ```
-prompts/shared.txt         persona, style, safety (both conditions)
-prompts/advise_first.txt   condition A rules
-prompts/reflect_first.txt  condition B rules
-app.py                     the study app (Streamlit, local Ollama model)
+python --version      # Windows
+python3 --version     # Mac / Linux
+```
+
+### Step 2. Install Ollama (runs the AI model)
+
+- **Windows / Mac:** download from https://ollama.com/download and install it like a normal app. Open it once so it runs in the background.
+- **Linux:** run `curl -fsSL https://ollama.com/install.sh | sh`
+
+### Step 3. Download the AI model (about 5 GB)
+
+```
+ollama pull llama3.1:8b
+```
+
+### Step 4. Get the bot
+
+**Option A, with Git:**
+```
+git clone https://github.com/uthsabchakma/AIT_HCI_chatbot.git
+cd AIT_HCI_chatbot
+```
+
+**Option B, without Git:** on the GitHub page, click the green **Code** button, then **Download ZIP**. Unzip it, then open a terminal in that folder:
+```
+cd path/to/AIT_HCI_chatbot
+```
+
+Tip: type `cd ` (with a space) and drag the folder into the terminal to paste its path.
+
+> The repository is private. Ask the owner to add you as a collaborator first.
+
+### Step 5. Create the virtual environment
+
+This keeps the bot's packages separate from the rest of your computer.
+
+```
+python -m venv venv       # Windows
+python3 -m venv venv      # Mac / Linux
+```
+
+### Step 6. Turn on the virtual environment
+
+```
+venv\Scripts\Activate.ps1      # Windows
+source venv/bin/activate       # Mac / Linux
+```
+
+You should now see `(venv)` at the start of the line.
+
+**Windows:** if you get a red error saying "running scripts is disabled", run this once, type `Y`, then try again:
+```
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+### Step 7. Install the packages
+
+With `(venv)` showing:
+```
+pip install -r requirements.txt
+```
+
+Installation is done.
+
+---
+
+## Running the bot (every time)
+
+1. Open a terminal and go to the bot folder (`cd ...`).
+2. Turn on the virtual environment (Step 6).
+3. Make sure Ollama is running.
+4. Start the app:
+   ```
+   streamlit run app.py
+   ```
+5. Your browser opens at http://localhost:8501. The first reply can take a minute or two while the model loads.
+6. To stop the app, press **Ctrl+C** in the terminal.
+
+---
+
+## Running a study session
+
+Consent, ratings and interview questions are in the Google Forms. The app is only the setup screen and the chat.
+
+1. The participant fills in the Google Form: their stressor (situation and negative thought) and their ratings.
+2. On the app's setup screen, enter the **participant ID**, their **cell (1 to 4)** from the assignment sheet, and the **round (1 or 2)**.
+3. Check the green summary line, click **Start chat**, and turn the laptop to the participant. Start your own 10-minute timer now.
+4. The participant pastes their stressor as the first message and chats.
+5. At 10 minutes, click **End chat (researcher)**. The app also locks the chat at 10 minutes as a backup.
+6. The participant returns to the Google Form. Click **Back to setup (researcher)** for the next round.
+
+### Which bot each cell gets
+
+| Cell | Stressor type | Round 1 | Round 2 |
+|---|---|---|---|
+| 1 | Practical problem | Advise-first (A) | Reflect-first (B) |
+| 2 | Practical problem | Reflect-first (B) | Advise-first (A) |
+| 3 | Evaluative belief | Reflect-first (B) | Advise-first (A) |
+| 4 | Evaluative belief | Advise-first (A) | Reflect-first (B) |
+
+The participant never sees which bot they are using.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `python` or `pip` "not recognized" (Windows) | Python was installed without PATH. Re-run the installer, choose **Modify**, tick "Add Python to environment variables". Or type `py` instead of `python`. |
+| `streamlit` "not found" | The virtual environment is off. Do Step 6 again until you see `(venv)`. |
+| "Connection refused" / bot doesn't answer | Ollama isn't running. Open it (Linux: `ollama serve`) and reload the page. |
+| Bot is very slow | Close other programs. The model needs about 8 GB of free RAM. See "Speed" below. |
+| "Port 8501 is busy" | Run `streamlit run app.py --server.port 8502` |
+| "Study Buddy took too long" | Send the last message again. The app logs the error and keeps going. |
+
+### Speed
+
+Replies can take 25 to 160 seconds on a slow laptop. Try these, in order:
+
+1. Start Ollama from the terminal with two caches:
+   - Mac / Linux: `OLLAMA_NUM_PARALLEL=2 ollama serve`
+   - Windows: `$env:OLLAMA_NUM_PARALLEL=2; ollama serve`
+2. In `app.py`, set `MAX_RETRIES = 0`.
+3. In `app.py`, set `SAFETY_MODEL_CHECK = False` (uses the keyword list only).
+
+Run `ollama ps` during a chat. If it says the model is mostly on CPU, replies will stay slow on that machine.
+
+---
+
+## For researchers: how it works
+
+**Files**
+```
+app.py                     the study app
+prompts/shared.txt         persona, style, safety rules (both bots)
+prompts/advise_first.txt   bot A rules
+prompts/reflect_first.txt  bot B rules
 Modelfile.*                optional: try each bot in the terminal
-make_modelfiles.py         rebuilds the Modelfiles from prompts/
-logs/                      one .jsonl file per participant per round (created on first run)
+make_modelfiles.py         rebuilds the Modelfiles after you edit the prompts
+logs/                      one file per participant per round (created automatically, not on GitHub)
 ```
 
-## Setup (once, on the study laptop)
+**What happens for each message**
 
-Step-by-step instructions for Windows and Mac are in `SETUP_WINDOWS_MAC.md`. All packages are listed in `requirements.txt` (`pip install -r requirements.txt`).
+1. **Safety check:** a keyword list, then a yes/no check by the model. If either one flags self-harm, the chat pauses with a crisis message.
+2. **Step note:** the app tells the model which step it is on (for example "ask question 2, no advice yet").
+3. **Reply check:** the app checks the reply (90-word limit, advice at the right time). If a rule is broken, it asks the model once more.
+4. **Log:** everything is saved to `logs/`.
 
-1. Install Ollama from https://ollama.com and start it.
-2. Pull the model: `ollama pull llama3.1:8b` (about 5 GB; the default tag is the Q4_K_M build; needs about 8 GB of free RAM).
-3. Install Python 3.10+ and run `pip install -r requirements.txt`.
-4. Run `streamlit run app.py`. It opens in the browser.
+Both bots give exactly **one** suggestion per chat (a balanced thought plus a small next step), then help the student put it in their own words. Bot B asks up to three questions first (evidence, what they'd tell a friend, a next step), unless the student asks for the answer sooner.
 
-The laptop stays online for the Google Forms, but chat messages never leave it: the model runs locally.
-
-## Quick test in the terminal (optional)
-
+**Try a bot in the terminal (optional)**
 ```
 ollama create advise-first  -f Modelfile.advise_first
 ollama create reflect-first -f Modelfile.reflect_first
 ollama run reflect-first
 ```
+Type `/bye` to leave. These are less strict than the app, because they skip the step notes and reply checks. If you edit the prompts, run `python make_modelfiles.py`.
 
-The Modelfiles are copies of the prompts. If you edit the prompts, run `python make_modelfiles.py` to regenerate them.
+**Things to check in the pilot**
 
-## Running a session
-
-Consent, screening, the stressor, all ratings, the final thought, the preference question and the interview are in the Google Forms. The app is only the setup screen and the chat.
-
-1. In the Google Form, the participant writes the stressor for this round (the situation and the negative thought) and rates belief and distress.
-2. On the setup screen, enter the participant ID, their cell (1 to 4) from the assignment sheet, and the round (1 or 2).
-3. Check the green summary line (chatbot and stressor group), click **Start chat** and turn the laptop to the participant. The condition name is never shown to them. Start your external clock now: the 10 minutes count from when the chat opens.
-4. The participant pastes the stressor from the form as the first message and chats.
-5. At 10 minutes, tell the participant and click **End chat (researcher)**. The app also closes the chat by itself at 10 minutes as a backup (checked on the next message or page update).
-6. The participant goes back to the Google Form for the post-ratings and the final thought. Click **Back to setup (researcher)** for the next round.
-
-## What gets logged
-
-Every log line records the participant, cell, round, order, condition, stressor group and stressor type, with a timestamp and the seconds since the chat opened. The setup line also records a short hash of the system prompt, so you can show the prompts did not change between participants. Every user and bot message is logged. Each bot turn also records its `step`, the `step_note` sent, `early_advice`, word count, `over_word_cap`, `retried`, `check_failed`, the `problems` found and any `rejected_drafts`. This gives a per-chat fidelity check without extra work. A regex flag marks "just tell me"-style messages (useful for the qualitative analysis and for checking when reflect-first gave the answer early). A `chat_end` event records whether the researcher or the time cap ended the chat. A crisis pause is logged as its own event, with `caught_by` (keyword or model). The four DVs (belief, distress, belief in the new thought, authorship) and the final thought are collected in the Google Form, not in the app.
-
-## Known limits to fix or test in the pilot
-
-- **Speed.** The safety check adds one short model call per message, and a retry doubles the wait for that reply. The first pilot log (4 Nov) showed 25 to 160 seconds per reply, so only 5 turns fit in 10 minutes. Things to try, in order:
-  1. Let Ollama keep two prompt caches, so the safety check does not throw away the chat's cache. Quit Ollama, then start it from a terminal with `OLLAMA_NUM_PARALLEL=2 ollama serve` (Windows PowerShell: `$env:OLLAMA_NUM_PARALLEL=2; ollama serve`).
-  2. Set `MAX_RETRIES = 0` (failures are still logged).
-  3. Set `SAFETY_MODEL_CHECK = False` (keyword list only).
-  Run `ollama ps` during a chat: if it says the model is mostly on CPU, replies will stay slow on that machine.
-- If one reply takes longer than `LLM_TIMEOUT` (300 s), the app does not crash: it shows "Study Buddy took too long, please send your last message again" and logs an `llm_error`. At Start chat the app also reads the system prompt into the model once (the spinner can take a few minutes the first time), so the first real reply is faster.
-- The reply check is a simple text rule (it looks for quoted first-person sentences). It can miss a reframe written without quotation marks, or flag a quoted question. Read a sample of the logs in the pilot.
-- The terminal Modelfiles contain the prompts and examples but not the step notes or reply check, so they behave less strictly than the app.
-
-- The 10-minute backup lock is checked only when the page updates (on each message or click). The researcher's external clock is the real timer.
-- The crisis check is a keyword list. Add a second check if the pilot shows misses, and have the team verify the hotline numbers and add the real AIT Counselling contact.
-- A small model can still break the rules. In the pilot, check from the logs that each chat has exactly one advice block, that B gives no reframe or step before its third question unless the student asked, that both ask the student to write the thought in their own words, that evaluative chats get a "test the thought" step rather than a task, and how many replies are flagged `over_word_cap`.
+- From the logs: each chat has exactly one suggestion, bot B doesn't advise before its third question (unless asked), and how many replies go over 90 words.
+- The reply check is a simple text rule and can miss things. Read a sample of the logs.
+- The crisis check is mostly a keyword list. The team should verify the hotline numbers and add the real AIT Counselling contact.
+- Decide `MAX_RETRIES` and `SAFETY_MODEL_CHECK` after the pilot and keep them fixed for the whole study.
