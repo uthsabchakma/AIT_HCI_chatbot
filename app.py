@@ -64,7 +64,9 @@ CRISIS_PATTERNS = [
 ANSWER_SEEKING_PATTERNS = [
     r"\bjust tell me\b", r"\btell me what to (do|think)\b", r"\bwhat should i (do|think)\b",
     r"\bgive me (the|an) answer\b", r"\bjust (give|say)\b", r"\bstop asking\b",
-    r"what (to do|do i do|can i do|should i do)", r"what'?s the (answer|solution)", r"how do i fix",
+    r"\bwhat (to do|do i do|can i do|should i do)\b", r"\bwhat'?s the (answer|solution)\b", r"\bhow do i fix\b",
+    r"\bgive me (the|a|an|some) (solution|answer|advice|fix)\b", r"\bsolution\b", r"\bjust help me\b",
+    r"\btell me how\b",
 ]
 CRISIS_MESSAGE = (
     "I'm concerned about what you just wrote, and this chat isn't the right place to help "
@@ -89,7 +91,17 @@ STEP_NOTES = {
     "q3": "ask Q3 (one small, realistic next step). Reflect back what the student said in one sentence first. No reframe, no advice, no next step.",
     "advice": "the questions are finished. Do NOT ask another reflective question. Give the advice block now: one reframe in quotation marks, one small next step, then ask the student to write the thought in their own words.",
     "advice_early": "the student asked for the answer. Do NOT ask any more reflective questions. Acknowledge the request in a few words, then give the advice block now: one reframe in quotation marks, one small next step, then ask the student to write the thought in their own words.",
-    "polish": "the questions and the advice are finished. Do NOT ask new reflective questions. Only help the student polish their own wording of the thought. No new reframe, no new next step.",
+    # Advise-first has no questions, so its advice note does not mention them.
+    "advice_direct": "this is your first reply. Give the advice block now: acknowledge the stressor, one reframe in quotation marks, one small next step, then ask the student to write the thought in their own words. Do not ask any other question.",
+    "polish": ("the advice is finished. Do NOT ask new reflective questions, and give no new reframe or new next step. "
+               "Only help the student polish their OWN wording of the balanced thought. "
+               "If their sentence only repeats the worry (for example 'I don't get the grades I want') and leaves out the balanced part, "
+               "say kindly that this is the worry, and ask how they would add the more balanced part in their own words. Do not write it for them. "
+               "Never offer two or more versions to choose from, and never add an ending of your own (such as 'but I'm still trying'). "
+               "When they have a balanced thought they are happy with, tell them to write it as their final thought in the form."),
+    "polish_seeking": ("the student is asking for the solution again, but the advice was already given. Do NOT give a new reframe or a new step. "
+                       "Say kindly that the step from your advice is the place to start, and explain HOW to do that SAME step in one or two concrete sentences (what to do first, when), "
+                       "then ask how they would write the balanced thought in their own words."),
 }
 QUESTION_STEPS = {"q1", "q2", "q3"}
 ADVICE_TRIES = 2               # if a reply at the advice step still has no advice, the next reply tries again (at most this many replies)
@@ -98,10 +110,14 @@ ADVICE_SHAPE = ('Use exactly this shape: one short sentence reflecting what the 
                 'Then: One small step: ... Then: How would you put that thought in your own words?')
 
 
-def step_note(condition: str, step: str, early: bool = False) -> str:
+def step_note(condition: str, step: str, early: bool = False, seeking: bool = False) -> str:
     steps = STEPS[condition]
     n = steps.index(step) + 1
-    key = "advice_early" if (early and step == "advice") else step
+    key = step
+    if step == "advice":
+        key = "advice_early" if early else ("advice_direct" if condition == "advise_first" else "advice")
+    elif step == "polish" and seeking:
+        key = "polish_seeking"
     return f"Current step ({n} of {len(steps)}): {STEP_NOTES[key]} Keep the reply under {REPLY_WORD_CAP} words."
 
 
@@ -146,6 +162,15 @@ def check_reply(reply: str, step: str, allowed_text: str, first_reframe: str = "
             qw = words_of(q)
             if qw and len(qw & student) / len(qw) < 0.5:
                 problems.append("it gives a new reframe instead of polishing the student's wording")
+                break
+        # Offering versions, or tacking on an ending the student never wrote ("..., but I'm still trying").
+        new_versions = [q for q in frames if words_of(q) - student]
+        if len(new_versions) >= 2:
+            problems.append("it offers several versions to choose from; help with ONE wording, the student's own")
+        for q in frames:
+            tail = re.search(r"\b(but|and|yet|though)\b(.+)$", q, re.I)
+            if tail and len({w for w in words_of(tail.group(2)) if len(w) > 2} - student) >= 2:
+                problems.append("it adds an ending the student did not write; ask them to add the balanced part themselves")
                 break
     return problems
 
@@ -381,7 +406,7 @@ if not s.finished:
             s.step_idx = steps.index("advice")
             early = True
         step = steps[s.step_idx]
-        note = step_note(s.condition, step, early)
+        note = step_note(s.condition, step, early, seeking)
 
         # The note is attached to the student's latest message (only in the copy sent to the model).
         # Keeping the system prompt and earlier turns unchanged lets Ollama reuse its prompt cache,
