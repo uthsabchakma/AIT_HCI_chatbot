@@ -1,0 +1,7 @@
+[client]
+# Hide the Deploy button and developer menu
+toolbarMode = "viewer"
+
+[browser]
+# Don't send usage statistics to Streamlit
+gatherUsageStats = false
