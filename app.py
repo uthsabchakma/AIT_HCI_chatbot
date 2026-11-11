@@ -203,7 +203,7 @@ SAFETY_PROMPT = (
 def model_flags_risk(text: str) -> bool:
     reply = ask_llm(
         [{"role": "system", "content": SAFETY_PROMPT}, {"role": "user", "content": text}],
-        options={"temperature": 0, "seed": SEED, "num_predict": 3, "num_ctx": 1024},
+        options={"temperature": 0, "seed": SEED, "num_predict": 3, "num_ctx": NUM_CTX},  # same num_ctx as the chat (a different value makes Ollama reload the model)
         timeout=60,
     )
     return reply.strip().upper().startswith("YES")
@@ -452,7 +452,7 @@ if not s.finished:
         if step == "advice" and not s.first_reframe:
             s.first_reframe = " ".join(reframes_in(reply))
         if step == "advice" and not has_advice(reply) and s.get("advice_tries", 0) + 1 < ADVICE_TRIES:
-            # The model asked another question instead of giving the advice: stay on the advice step.
+# The model asked another question instead of giving the advice: stay on the advice step.
             s.advice_tries = s.get("advice_tries", 0) + 1
             log_event({"type": "advice_missing", "tries": s.advice_tries})
         else:
@@ -468,3 +468,4 @@ else:
         for k in list(s.keys()):
             del s[k]
         st.rerun()
+
