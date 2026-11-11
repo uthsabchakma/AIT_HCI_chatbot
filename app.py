@@ -27,7 +27,7 @@ OPENING_MESSAGE = (
     "the situation and the negative thought."
 )
 CONDITIONS = {"A": "advise_first", "B": "reflect_first"}  # researcher sees only A/B
-REPLY_WORD_CAP = 90            # replies over this fail the reply check and are regenerated once
+REPLY_WORD_CAP = 130           # replies over this fail the reply check and are regenerated once
 MAX_RETRIES = 1                # how many times a reply that fails the check is regenerated
 SAFETY_MODEL_CHECK = False      # second, model-based risk check after the keyword list
 
@@ -94,11 +94,13 @@ STEP_NOTES = {
     # Advise-first has no questions, so its advice note does not mention them.
     "advice_direct": "this is your first reply. Give the advice block now: acknowledge the stressor, one reframe in quotation marks, one small next step, then ask the student to write the thought in their own words. Do not ask any other question.",
     "polish": ("the advice is finished. Do NOT ask new reflective questions, and give no new reframe or new next step. "
-               "Only help the student polish their OWN wording of the balanced thought. "
-               "If their sentence only repeats the worry (for example 'I don't get the grades I want') and leaves out the balanced part, "
-               "say kindly that this is the worry, and ask how they would add the more balanced part in their own words. Do not write it for them. "
-               "Never offer two or more versions to choose from, and never add an ending of your own (such as 'but I'm still trying'). "
-               "When they have a balanced thought they are happy with, tell them to write it as their final thought in the form."),
+               "If the student's sentence is already a balanced thought, do NOT correct or edit it: say warmly what is good about it, "
+               "reflect in one sentence what it shows about them, and tell them to write it, exactly as they wrote it, as their final thought in the form. "
+               "If it only repeats the worry (for example 'I don't get the grades I want'), say kindly that this is the worry, "
+               "and ask how they would add the more balanced part in their own words. Do not write it for them. "
+               "Only suggest a wording change if they ask for one; never offer versions, never add your own ending, never point out small word slips."),
+    "closing": ("the exercise is done and the student has been told to write their thought in the form. "
+                "Reply in one or two warm sentences: encourage them. Do not edit their thought, do not quote it back, do not ask any question."),
     "polish_seeking": ("the student is asking for the solution again, but the advice was already given. Do NOT give a new reframe or a new step. "
                        "Say kindly that the step from your advice is the place to start, and explain HOW to do that SAME step in one or two concrete sentences (what to do first, when), "
                        "then ask how they would write the balanced thought in their own words."),
@@ -110,7 +112,7 @@ ADVICE_SHAPE = ('Use exactly this shape: one short sentence reflecting what the 
                 'Then: One small step: ... Then: How would you put that thought in your own words?')
 
 
-def step_note(condition: str, step: str, early: bool = False, seeking: bool = False) -> str:
+def step_note(condition: str, step: str, early: bool = False, seeking: bool = False, done: bool = False) -> str:
     steps = STEPS[condition]
     n = steps.index(step) + 1
     key = step
@@ -118,6 +120,8 @@ def step_note(condition: str, step: str, early: bool = False, seeking: bool = Fa
         key = "advice_early" if early else ("advice_direct" if condition == "advise_first" else "advice")
     elif step == "polish" and seeking:
         key = "polish_seeking"
+    elif step == "polish" and done:
+        key = "closing"
     return f"Current step ({n} of {len(steps)}): {STEP_NOTES[key]} Keep the reply under {REPLY_WORD_CAP} words."
 
 
@@ -336,6 +340,7 @@ if "condition" not in s:
         s.answer_seeking = 0
         s.step_idx = 0               # position in STEPS[condition]
         s.first_reframe = ""         # the reframe from the advice block (allowed to be quoted again later)
+        s.thought_done = False       # True once the bot has told the student to write the thought in the form
         log_event({"type": "setup",
                    "prompt_sha256": hashlib.sha256(s.system_prompt.encode()).hexdigest()[:12]})
         st.rerun()
@@ -406,7 +411,7 @@ if not s.finished:
             s.step_idx = steps.index("advice")
             early = True
         step = steps[s.step_idx]
-        note = step_note(s.condition, step, early, seeking)
+        note = step_note(s.condition, step, early, seeking, s.get("thought_done", False))
 
         # The note is attached to the student's latest message (only in the copy sent to the model).
         # Keeping the system prompt and earlier turns unchanged lets Ollama reuse its prompt cache,
@@ -449,10 +454,12 @@ if not s.finished:
                    "retried": len(attempts) > 1, "check_failed": bool(problems),
                    "problems": problems,
                    "rejected_drafts": attempts[:-1]})
+        if step == "polish" and re.search(r"\bin the form\b", reply, re.I):
+            s.thought_done = True    # the bot has sent the student to the form: later replies only encourage
         if step == "advice" and not s.first_reframe:
             s.first_reframe = " ".join(reframes_in(reply))
         if step == "advice" and not has_advice(reply) and s.get("advice_tries", 0) + 1 < ADVICE_TRIES:
-# The model asked another question instead of giving the advice: stay on the advice step.
+            # The model asked another question instead of giving the advice: stay on the advice step.
             s.advice_tries = s.get("advice_tries", 0) + 1
             log_event({"type": "advice_missing", "tries": s.advice_tries})
         else:
@@ -468,4 +475,3 @@ else:
         for k in list(s.keys()):
             del s[k]
         st.rerun()
-
