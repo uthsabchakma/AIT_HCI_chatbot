@@ -37,7 +37,7 @@ The launcher does all the installation steps below for you (Python, Ollama, the 
 
 The first run takes about 20 minutes, mostly downloading the model. After that it opens the app in a few seconds.
 
----
+---git 
 
 ### Step 1. Install Python
 
