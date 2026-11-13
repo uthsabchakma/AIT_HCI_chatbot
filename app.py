@@ -3,6 +3,7 @@
 Run:  streamlit run app.py
 Needs: Ollama running locally with the model pulled (see README.md).
 """
+import csv
 import hashlib
 import json
 import re
@@ -13,6 +14,9 @@ from pathlib import Path
 
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
+
+from export_csv import COLUMNS as SUMMARY_COLUMNS, summarise
 
 # ---------------- Fixed study settings (report these in the paper) ----------------
 OLLAMA_URL = "http://localhost:11434/api/chat"
@@ -22,6 +26,7 @@ SEED = 42
 NUM_CTX = 6144                 # context window: fits the prompt + examples + a 10-minute chat; bigger = slower
 LLM_TIMEOUT = 300              # seconds to wait for one reply before giving up (the app then asks the student to resend)
 TIME_CAP_SEC = 10 * 60       # counted from when the chat opens; the researcher also keeps an external clock
+SHOW_TIMER = True              # show a live 10:00 countdown in the sidebar (set False to hide it from participants)
 OPENING_MESSAGE = (
     "Hi, I'm Study Buddy. Please paste the stressor you wrote in the form: "
     "the situation and the negative thought."
@@ -29,7 +34,7 @@ OPENING_MESSAGE = (
 CONDITIONS = {"A": "advise_first", "B": "reflect_first"}  # researcher sees only A/B
 REPLY_WORD_CAP = 130           # replies over this fail the reply check and are regenerated once
 MAX_RETRIES = 1                # how many times a reply that fails the check is regenerated
-SAFETY_MODEL_CHECK = False      # second, model-based risk check after the keyword list
+SAFETY_MODEL_CHECK = True      # second, model-based risk check after the keyword list
 
 # Final Phase 2 report, Table 1: 4 cells of 6 participants.
 # cell -> (stressor group, stressor type, order)
@@ -244,6 +249,44 @@ def log_event(event: dict) -> None:
     path = LOG_DIR / f"{s.participant}_round{s.round_no}.jsonl"
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
+    # Easy-to-read copy of the chat (opens in Excel): one row per message.
+    if event["type"] in TRANSCRIPT_TYPES:
+        try:
+            append_csv(LOG_DIR / f"{s.participant}_round{s.round_no}.csv", TRANSCRIPT_COLUMNS, {
+                "time": event["ts"], "seconds_since_open": event["elapsed_sec"],
+                "session_id": event["session_id"], "condition": event["condition"],
+                "who": TRANSCRIPT_TYPES[event["type"]], "step": event.get("step", ""),
+                "words": len(event["text"].split()) if event.get("text") else "",
+                "text": event.get("text", event.get("reason", "")),
+            })
+        except OSError as e:          # e.g. the file is open in Excel on Windows: keep the chat going
+            st.toast(f"Could not write the CSV copy of the log ({e}). The JSON log is fine.")
+
+
+TRANSCRIPT_TYPES = {"user": "student", "assistant": "Study Buddy", "crisis_pause": "safety pause",
+                    "chat_end": "chat ended"}
+TRANSCRIPT_COLUMNS = ["time", "seconds_since_open", "session_id", "condition", "who", "step", "words", "text"]
+
+
+def append_csv(path: Path, columns: list, row: dict) -> None:
+    new_file = not path.exists()
+    with path.open("a", newline="", encoding="utf-8-sig") as f:   # utf-8-sig so Excel shows the text correctly
+        w = csv.DictWriter(f, fieldnames=columns)
+        if new_file:
+            w.writeheader()
+        w.writerow(row)
+
+
+def write_chat_summary() -> None:
+    """Add this chat's row (timing, turns, advice position, checks) to logs/chat_summary.csv."""
+    try:
+        path = LOG_DIR / f"{s.participant}_round{s.round_no}.jsonl"
+        events = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        row = summarise([e for e in events if e["session_id"] == s.session_id])
+        row["attempt"] = len({e["session_id"] for e in events})   # 2 = this participant/round was restarted once
+        append_csv(LOG_DIR / "chat_summary.csv", SUMMARY_COLUMNS, row)
+    except (OSError, ValueError, KeyError) as e:
+        st.toast(f"Could not update chat_summary.csv ({e}). Run export_csv.py later to rebuild it.")
 
 
 def ask_llm(messages, options=None, timeout=LLM_TIMEOUT) -> str:
@@ -355,10 +398,52 @@ def end_chat(reason: str) -> None:
     log_event({"type": "chat_end", "reason": reason,
                "turns": sum(1 for m in s.history if m["role"] == "user"),
                "answer_seeking_count": s.answer_seeking})
+    write_chat_summary()
 
 
-# No countdown on screen: the researcher keeps the time on an external clock.
-# The app also closes the chat at 10 minutes as a backup.
+def show_timer() -> None:
+    """Live countdown in the sidebar. It runs in the browser, so it keeps ticking while Study Buddy is typing."""
+    end_ms = int((s.start_time + TIME_CAP_SEC) * 1000)
+    html = """
+<div id="box" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-align:center;
+     padding:10px 6px;border-radius:10px;background:#f0f2f6;color:#262730;">
+  <div style="font-size:13px;">Time left</div>
+  <div id="t" style="font-size:36px;font-weight:700;font-variant-numeric:tabular-nums;">--:--</div>
+</div>
+<script>
+const end = END_MS;
+const box = document.getElementById("box"), t = document.getElementById("t");
+function tick() {
+  const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+  if (left <= 0) {
+    t.textContent = "Time is up";
+    t.style.fontSize = "24px";
+    box.style.background = "#fde2e1"; box.style.color = "#a4161a";
+    return;
+  }
+  t.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  if (left <= 60) { box.style.background = "#fff3cd"; box.style.color = "#7a4f01"; }
+}
+tick();
+setInterval(tick, 500);
+</script>""".replace("END_MS", str(end_ms))
+    with st.sidebar:
+        components.html(html, height=95)
+
+
+if hasattr(st, "fragment"):          # Streamlit 1.37 or newer
+    @st.fragment(run_every=5)
+    def close_at_time_cap() -> None:
+        """Every 5 s, check the clock and reload the page once the 10 minutes are up, so the chat closes on time."""
+        if not s.finished and not s.paused and time.time() - s.start_time >= TIME_CAP_SEC:
+            st.rerun()
+else:
+    def close_at_time_cap() -> None:
+        pass
+
+
+# The researcher still keeps an external clock; the app shows a countdown (SHOW_TIMER)
+# and closes the chat at 10 minutes as a backup.
 time_up = time.time() - s.start_time >= TIME_CAP_SEC
 if time_up and not s.finished:
     end_chat("time_cap")
@@ -376,6 +461,9 @@ if s.paused:
     st.stop()
 
 if not s.finished:
+    if SHOW_TIMER:
+        show_timer()
+    close_at_time_cap()
     if s.get("resend_notice"):
         st.warning("Sorry, Study Buddy took too long to answer. Please send your last message again.")
         s.resend_notice = False
@@ -402,6 +490,7 @@ if not s.finished:
             s.history.append({"role": "assistant", "content": CRISIS_MESSAGE})
             s.paused = True
             log_event({"type": "crisis_pause", "caught_by": caught_by, "text": CRISIS_MESSAGE})
+            write_chat_summary()
             st.rerun()
 
         # Step schedule: a request for the answer moves reflect-first straight to the advice.

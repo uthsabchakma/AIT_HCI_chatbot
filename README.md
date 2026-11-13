@@ -9,6 +9,7 @@ There are two versions of the bot. The researcher picks which one each participa
 
 Both use the same AI model (Llama 3.1 8B, run locally with Ollama). Only the instructions differ.
 
+
 ---
 
 ## What you need
@@ -26,6 +27,18 @@ You type the commands below into a **terminal**:
 ---
 
 ## Installation (once)
+
+---
+
+## Quick start (if it fails, follow the steps below)
+
+The launcher does all the installation steps below for you (Python, Ollama, the model, the virtual environment and the packages).
+
+- **Windows:** double-click `run.bat`
+- **Mac / Linux:** open a terminal in this folder and run `bash run.sh` (or `chmod +x run.sh` -> `./run.sh`)
+
+The first run takes about 20 minutes, mostly downloading the model. After that it opens the app in a few seconds.
+---
 
 ### Step 1. Install Python
 
