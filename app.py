@@ -34,6 +34,8 @@ OPENING_MESSAGE = (
 CONDITIONS = {"A": "advise_first", "B": "reflect_first"}  # researcher sees only A/B
 REPLY_WORD_CAP = 130           # replies over this fail the reply check and are regenerated once
 MAX_RETRIES = 1                # how many times a reply that fails the check is regenerated
+
+#model fault check take more time to load the bot.
 SAFETY_MODEL_CHECK = True      # second, model-based risk check after the keyword list
 
 # Final Phase 2 report, Table 1: 4 cells of 6 participants.
